@@ -105,7 +105,13 @@ func (p *Processor) processLink(
 		_ = os.Remove(lockPath)
 	}()
 
-	req, err := http.NewRequest(http.MethodGet, link.Href, nil)
+	// Another worker may have stored the file between the check above and
+	// taking the lock.
+	if _, err := os.Stat(finalPath); err == nil {
+		return
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link.Href, nil)
 	if err != nil {
 		p.client.logger.Error("failed to create request", zap.Error(err))
 		return

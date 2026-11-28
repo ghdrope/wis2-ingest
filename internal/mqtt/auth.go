@@ -6,8 +6,8 @@ import (
 	"github.com/ghdrope/wis2-ingest/internal/config"
 )
 
-// findAuthPolicy returns the authentication policy associated with
-// the exact MQTT topic being processed, or nil if no match exists.
+// findAuthPolicy returns the first authentication policy whose topic
+// pattern matches the MQTT topic being processed, or nil if none does.
 func (c *Client) findAuthPolicy(topic string) *config.AuthPolicy {
 
 	for i := range c.cfg.AuthPolicies {
@@ -22,10 +22,9 @@ func (c *Client) findAuthPolicy(topic string) *config.AuthPolicy {
 	return nil
 }
 
-// matchTopic checks MQTT-style topic pattern matching.
-// Supports:
-//   - single-level wildcard
-//     # multi-level wildcard (end only)
+// matchTopic reports whether topic matches an MQTT topic pattern, with the
+// usual wildcards: "+" matches one level and "#" (last level only) matches
+// any number of levels.
 func matchTopic(pattern, topic string) bool {
 
 	pLevels := strings.Split(pattern, "/")
