@@ -1,18 +1,26 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/ghdrope/wis2-ingest/pkg/utils"
 
 	"go.uber.org/zap"
-	"sigs.k8s.io/controller-runtime/pkg/manager/signals"
 )
 
 func main() {
+	os.Exit(run())
+}
 
-	// Setup a context that is automatically cancelled on SIGINT/SIGTERM.
-	ctx := signals.SetupSignalHandler()
+// run is main without os.Exit, so the deferred calls (signal handler, log
+// flush) always run before the process exits.
+func run() int {
+	// The context is cancelled on SIGINT/SIGTERM, which stops the ingestor.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	logger, err := zap.NewProduction()
 	if err != nil {
@@ -28,9 +36,9 @@ func main() {
 		zap.L().Info("🐛 DEBUG MODE ENABLED")
 	}
 
-	// Execute the CLI root command.
 	if err := Execute(ctx); err != nil {
 		zap.L().Error("fatal error during execution", zap.Error(err))
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
