@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"os"
 	"time"
-	"wis2-ingest/internal/config"
-	"wis2-ingest/internal/filesystem"
-	"wis2-ingest/internal/health"
-	"wis2-ingest/internal/metrics"
-	"wis2-ingest/internal/mqtt"
+
+	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/internal/filesystem"
+	"github.com/ghdrope/wis2-ingest/internal/health"
+	"github.com/ghdrope/wis2-ingest/internal/metrics"
+	"github.com/ghdrope/wis2-ingest/internal/mqtt"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"

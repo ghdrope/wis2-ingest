@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"wis2-ingest/internal/config"
-	"wis2-ingest/pkg/testhelper"
+	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/pkg/testhelper"
 
 	pahomqtt "github.com/eclipse/paho.mqtt.golang"
 	"go.uber.org/zap"

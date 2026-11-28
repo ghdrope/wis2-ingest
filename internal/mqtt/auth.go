@@ -2,7 +2,8 @@ package mqtt
 
 import (
 	"strings"
-	"wis2-ingest/internal/config"
+
+	"github.com/ghdrope/wis2-ingest/internal/config"
 )
 
 // findAuthPolicy returns the authentication policy associated with

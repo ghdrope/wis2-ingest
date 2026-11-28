@@ -1,4 +1,4 @@
-module wis2-ingest
+module github.com/ghdrope/wis2-ingest
 
 go 1.27
 

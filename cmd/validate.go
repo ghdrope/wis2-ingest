@@ -2,7 +2,8 @@ package main
 
 import (
 	"fmt"
-	"wis2-ingest/internal/config"
+
+	"github.com/ghdrope/wis2-ingest/internal/config"
 
 	"github.com/spf13/cobra"
 )

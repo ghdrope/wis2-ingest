@@ -2,7 +2,8 @@ package main
 
 import (
 	"os"
-	"wis2-ingest/pkg/utils"
+
+	"github.com/ghdrope/wis2-ingest/pkg/utils"
 
 	"go.uber.org/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager/signals"

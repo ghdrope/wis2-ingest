@@ -4,7 +4,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
-	"wis2-ingest/pkg/utils"
+
+	"github.com/ghdrope/wis2-ingest/pkg/utils"
 )
 
 // ProbeFunc reports whether a health probe succeeds.

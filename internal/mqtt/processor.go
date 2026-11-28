@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"wis2-ingest/internal/config"
-	"wis2-ingest/internal/validate"
+	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/internal/validate"
 
 	"go.uber.org/zap"
 )
