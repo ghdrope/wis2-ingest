@@ -10,8 +10,9 @@ import (
 	"os"
 	"sync/atomic"
 	"time"
-	"wis2-ingest/internal/config"
-	"wis2-ingest/internal/metrics"
+
+	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/internal/metrics"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"go.uber.org/zap"

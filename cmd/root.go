@@ -11,9 +11,9 @@ import (
 // It acts as the entry point for all subcommands. If executed
 // without a subcommand, it displays the CLI help.
 var rootCmd = &cobra.Command{
-	Use:   "wis2",
-	Short: "WIS2 CLI",
-	Long:  `CLI for WIS2.`,
+	Use:   "wis2-ingest",
+	Short: "Download WIS2 data files from an MQTT broker",
+	Long:  `wis2-ingest subscribes to WIS2 topics on an MQTT broker, downloads the BUFR files announced in each notification and stores them in a local directory.`,
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 

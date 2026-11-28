@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"wis2-ingest/internal/config"
-	"wis2-ingest/internal/metrics"
-	"wis2-ingest/pkg/testhelper"
+	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/internal/metrics"
+	"github.com/ghdrope/wis2-ingest/pkg/testhelper"
 
 	"go.uber.org/zap"
 )

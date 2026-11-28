@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"wis2-ingest/pkg/testhelper"
+	"github.com/ghdrope/wis2-ingest/pkg/testhelper"
 )
 
 // New registers an exporter in the global Prometheus registry, and calling

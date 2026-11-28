@@ -2,7 +2,8 @@ package mqtt
 
 import (
 	"testing"
-	"wis2-ingest/internal/config"
+
+	"github.com/ghdrope/wis2-ingest/internal/config"
 )
 
 // TestMatchTopic verifies MQTT wildcard semantics ("+" single level,

@@ -1,10 +1,10 @@
-module wis2-ingest
+module github.com/ghdrope/wis2-ingest
 
 go 1.27
 
 require (
 	github.com/eclipse/paho.mqtt.golang v1.5.2
-	github.com/ghdrope/go-version v0.0.6
+	github.com/ghdrope/go-version v1.0.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/spf13/cobra v1.10.2
 	go.opentelemetry.io/otel v1.47.0
@@ -12,7 +12,6 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
 	go.uber.org/zap v1.28.0
-	sigs.k8s.io/controller-runtime v0.25.3
 	sigs.k8s.io/yaml v1.6.0
 )
 
