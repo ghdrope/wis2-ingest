@@ -100,7 +100,7 @@ spec:
             periodSeconds: 10
             failureThreshold: 3
 
-          {{- if .Values.ingestor.volume.enabled }}
+          {{- if or .Values.ingestor.volume.enabled .Values.ingestor.authPolicies.enabled }}
           volumeMounts:
 
             {{- if .Values.ingestor.authPolicies.enabled }}
@@ -112,6 +112,7 @@ spec:
               readOnly: true
             {{- end }}
 
+            {{- if .Values.ingestor.volume.enabled }}
             {{- range $server, $paths := .Values.ingestor.volume.nfsMounts }}
               {{- range $path, $mountPaths := $paths }}
                 {{- $name := printf "%s-%s" $server $path | lower | replace "." "-" | replace "/" "-" | trimPrefix "-" | trimSuffix "-" | trunc 63 }}
@@ -121,10 +122,10 @@ spec:
                   {{- end }}
                 {{- end }}
               {{- end }}
+            {{- end }}
           {{- end }}
 
-      {{- if .Values.ingestor.volume.enabled }}
-      # Define NFS volumes for the container
+      {{- if or .Values.ingestor.volume.enabled .Values.ingestor.authPolicies.enabled }}
       volumes:
 
         {{- if .Values.ingestor.authPolicies.enabled }}
@@ -135,7 +136,9 @@ spec:
           secret:
             secretName: {{ .Values.global.authPolicies.secretName }}
         {{- end }}
-        
+
+        {{- if .Values.ingestor.volume.enabled }}
+        # NFS volumes for the output data
         {{- range $server, $paths := .Values.ingestor.volume.nfsMounts }}
           {{- range $path, $mountPaths := $paths }}
             {{- $name := printf "%s-%s" $server $path | lower | replace "." "-" | replace "/" "-" | trimPrefix "-" | trimSuffix "-" | trunc 63 }}
@@ -145,6 +148,7 @@ spec:
             path: {{ $path }}
             readOnly: false
           {{- end }}
+        {{- end }}
         {{- end }}
 
       {{- end }}
