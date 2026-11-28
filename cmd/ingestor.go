@@ -7,17 +7,18 @@ import (
 	"net/http"
 	"os"
 	"time"
-	"wis2-ingest/internal/config"
-	"wis2-ingest/internal/filesystem"
-	"wis2-ingest/internal/health"
-	"wis2-ingest/internal/metrics"
-	"wis2-ingest/internal/mqtt"
+
+	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/internal/filesystem"
+	"github.com/ghdrope/wis2-ingest/internal/health"
+	"github.com/ghdrope/wis2-ingest/internal/metrics"
+	"github.com/ghdrope/wis2-ingest/internal/mqtt"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 )
 
-// newIngestCommand creates the "ingest" subcommand.
+// newIngestorCommand creates the "ingestor" subcommand.
 //
 // The ingest command is responsible for initializing configuration,
 // setting up logging, and starting the WIS2 data ingestion workflow.
@@ -25,8 +26,9 @@ import (
 func newIngestorCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
-		Use:  "ingestor",
-		Args: cobra.NoArgs,
+		Use:   "ingestor",
+		Short: "Subscribe to the configured topics and store the data files",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 
 			logger := zap.L()
