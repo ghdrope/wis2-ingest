@@ -1,87 +1,134 @@
-# WIS2 Ingest
+# wis2-ingest
 
-> WIS2 Data Ingest
+A small service that downloads weather data from WIS2 (WMO Information System 2.0), the system national weather services use to share their observations, and stores it as files in a local directory.
 
-WIS2 Ingest is a lightweight command-line tool that consumes and persists data distributed through the WMO Information System 2.0 (WIS2). Its purpose is primarily to receive real-time data notifications and transforms them into locally accessible files.
+WIS2 announces new data through MQTT notifications. `wis2-ingest` subscribes to the topics you choose, downloads the BUFR file (the standard format for weather observations) each notification points to, checks it really is BUFR, and saves it. It runs as a single binary or as a container, and comes with a Helm chart for Kubernetes.
 
-By continuously listening to configured data streams/topics, the ingestor automatically retrieves and stores relevant datasets.
+## How it works
 
-## Quick Access
+For every notification on a subscribed topic:
 
-[![Documentation](https://img.shields.io/badge/Documentation-white?plastic&logo=docusaurus&logoColor=blue&color=yellow&link=https%3A%2F%2Fwww.notion.so%2FSIMUStack-1f471badea8b80719cc8f94476e146a0%3Fpvs%3D4
-)](https://www.notion.so/WIS2-Ingest-32771badea8b80f399aed688c7788522?source=copy_link)
+1. Picks the download links (`rel: canonical`, type `application/octet-stream`).
+2. Downloads the file, with a 2 minute timeout, using the credentials of the matching [auth policy](#auth-policies) if there is one.
+3. Checks the file has the BUFR start and end markers, so HTML error pages and other content are not stored.
+4. Saves it to the output directory as `<hash>.bufr`, where the hash comes from the topic and the link.
 
-## Setup
+A file already in the output directory is not downloaded again, and several replicas can share one output directory: a lock file makes sure only one of them downloads each file. Files are written to `pending_validation/` first and only moved to the output directory once they pass the check, so whatever reads that directory never sees a partial file.
 
-To run WIS2 Ingest, you only need to configure a few environmnet variables:
+If the connection to the broker drops, the client reconnects and subscribes again on its own.
 
-Optional:
+## Install
 
-- `WIS2_MQTT_HOST` – MQTT broker host (default: globalbroker.meteo.fr)
+- **Binary:** from the [Releases](https://github.com/ghdrope/wis2-ingest/releases) page.
+- **Container image:** `ghcr.io/ghdrope/wis2-ingest`
+- **From source:** `make build` (the binary goes to `.bin/wis2-ingest`).
 
-- `WIS2_MQTT_USERNAME` – MQTT username (default: everyone)
+## Configuration
 
-- `WIS2_MQTT_PASSWORD` – MQTT password (default: everyone)
+Everything is set through environment variables:
 
-**Note**: The default credentials (`everyone` / `everyone`) are publicly shared within the WIS2 ecosystem and are intended for accessing open, non-restricted data streams. They are safe to use and do not grant access to secured or sensitive topics.
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `WIS2_MQTT_TOPIC` | yes | | Topics to subscribe to, separated by `;` (e.g. `origin/a/wis2/#`) |
+| `WIS2_OUTPUT_DIRECTORY` | yes | | Directory where the files are stored (created if missing) |
+| `WIS2_MQTT_HOST` | no | `globalbroker.meteo.fr` | MQTT broker (TLS, port 8883) |
+| `WIS2_MQTT_USERNAME` | no | `everyone` | Broker username |
+| `WIS2_MQTT_PASSWORD` | no | `everyone` | Broker password |
+| `WIS2_AUTH_POLICIES_CONFIGMAP_PATH` | no | `/etc/wis2-ingest/auth-policies-configmap.yaml` | [Auth policies](#auth-policies) file |
+| `PORT` | no | `8080` | Port for metrics and health checks |
+| `DEBUG` | no | `false` | When `true`, the liveness check always passes, to debug without a broker |
 
-- `WIS2_AUTH_POLICIES_CONFIGMAP_PATH` - Optional path to an auth-policies configuration file
+The default `everyone` / `everyone` credentials are the public ones shared across WIS2 for open data. They don't give access to restricted data.
 
-Mandatory:
-
-- `WIS2_MQTT_TOPIC` – MQTT topic(s) to subscribe to (required, ; separated)
-
-- `WIS2_OUTPUT_DIRECTORY` – Directory where data will be stored (required)
-
-Example:
+## Usage
 
 ```bash
 export WIS2_MQTT_TOPIC="origin/a/wis2/#"
 export WIS2_OUTPUT_DIRECTORY="/tmp/wis2-ingest"
+
+wis2-ingest validate     # check the configuration
+wis2-ingest doctor       # check the configuration, the output directory and the broker connection
+wis2-ingest ingestor     # start downloading
+wis2-ingest version
 ```
 
-## Auth Policies (Local Debug Only)
+`validate` and `doctor` accept `--verbose` to print the configuration (passwords are never printed).
 
-When testing authentication policies locally, you need to define the expected YAML file:
+## Auth policies
 
-> hack/debug/auth-policies.yaml
-
-Example:
+Some data needs credentials to download. An auth policy gives the username and password to use for the topics that match it (`+` and `#` wildcards are supported; the first match wins):
 
 ```yaml
 authPolicies:
-  - name: <name>
-    topic: <topic>
-    username: <username>
+  - name: restricted-data
+    topic: origin/a/wis2/example/data/restricted/#
+    username: my-user
     password:
-      value: <password>
+      value: my-password           # inline, for local testing
+  - name: other-centre
+    topic: origin/a/wis2/other/#
+    username: my-user
+    password:
+      secretName: wis2-secrets     # read from /etc/wis2-ingest/wis2-secrets/other-centre
+      secretKey: other-centre
 ```
 
-## Usage
+If the file doesn't exist, files are downloaded without credentials.
 
-### Run Locally (Go)
+For local runs, put the file at `hack/debug/auth-policies.yaml` (it is git-ignored), which is where the VS Code launch configuration looks for it.
 
-First, ensure dependencies are installed and build the binary:
+## Monitoring
 
-```bash
-go mod tidy
-make build
-```
+The HTTP server on `PORT` exposes:
 
-Then run the ingest command:
+- `/metrics`: Prometheus metrics, labelled by topic:
+  - `wis2_ingest_files_success_total`
+  - `wis2_ingest_files_failed_total`
+  - `wis2_ingest_latency_seconds`
+- `/ready`: OK while the client is connected and subscribed to every topic.
+- `/live`: fails only after the client has been disconnected for 5 minutes, so short broker outages don't restart the pod.
 
-```bash
-./.bin/wis2-ingest ingestor
-```
+`hack/debug/` has a Docker Compose setup with Prometheus and a Grafana dashboard for these metrics.
 
-### Run in Kubernetes
-
-A Helm chart is provided under the `charts/` directory for deployment in a Kubernetes environment.
-
-Basic example:
+## Kubernetes
 
 ```bash
 helm install wis2-ingest ./charts
 ```
 
-This deploys the ingest service as a container that continuously consumes and stores data inside the cluster.
+The main settings in `values.yaml`:
+
+```yaml
+ingestor:
+  env:
+    WIS2_MQTT_TOPIC:
+      - origin/a/wis2/#
+    WIS2_OUTPUT_DIRECTORY: /data
+
+  volume:                          # where the files are stored
+    enabled: true
+    nfsMounts:
+      nfs.example.com:             # NFS server
+        /exports/wis2:             # path on the server
+          - /data                  # mount path in the container
+
+  authPolicies:
+    enabled: true
+    policies:
+      - name: restricted-data
+        topic: origin/a/wis2/example/data/restricted/#
+        username: my-user
+        password:
+          secretKey: restricted-data
+```
+
+With auth policies, the passwords come from a Kubernetes Secret (`wis2-ingest-auth-policies-secrets` by default, set by `global.authPolicies.secretName`), with one key per policy:
+
+```bash
+kubectl create secret generic wis2-ingest-auth-policies-secrets \
+  --from-literal=restricted-data='my-password'
+```
+
+## License
+
+[MIT](LICENSE)
