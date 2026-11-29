@@ -73,6 +73,9 @@ func newIngestorCommand() *cobra.Command {
 			server := &http.Server{
 				Addr:    addr,
 				Handler: mux,
+				// Without it, a client sending its headers very slowly
+				// holds a connection open for as long as it wants.
+				ReadHeaderTimeout: 10 * time.Second,
 			}
 
 			// Server

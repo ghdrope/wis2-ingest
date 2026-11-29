@@ -55,7 +55,7 @@ func (p *Processor) Process(msg Msg) {
 	pendingDir := filepath.Join(p.client.cfg.OutputDir, "pending_validation")
 	outputDir := p.client.cfg.OutputDir
 
-	if err := os.MkdirAll(pendingDir, 0755); err != nil {
+	if err := os.MkdirAll(pendingDir, 0755); err != nil { //nolint:gosec // G301: same permissions as the output directory
 		p.client.logger.Error("failed to create pending directory", zap.Error(err), zap.String("dir", pendingDir))
 		p.client.metrics.IncFailure(ctx, topic)
 		return
@@ -200,7 +200,7 @@ func (p *Processor) processLink(
 // worker holds the lock. A lock older than staleLockAge was left behind by a
 // process that died while downloading, so it is removed and taken over.
 func acquireLock(path string) (*os.File, bool) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0600)
 	if err == nil {
 		return f, true
 	}
@@ -214,7 +214,7 @@ func acquireLock(path string) (*os.File, bool) {
 		return nil, false
 	}
 
-	f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0644)
+	f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0600)
 	return f, err == nil
 }
 
