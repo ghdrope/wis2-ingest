@@ -177,7 +177,7 @@ func (c *Client) saveToFile(path string, body io.ReadCloser) error {
 		_ = body.Close()
 	}()
 
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644) //nolint:gosec // G302: the data files are read by other services
 	if err != nil {
 		return err
 	}

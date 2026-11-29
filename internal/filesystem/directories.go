@@ -9,7 +9,7 @@ import (
 // creating them when necessary.
 func EnsureDirs(paths ...string) error {
 	for _, p := range paths {
-		if err := os.MkdirAll(p, 0755); err != nil {
+		if err := os.MkdirAll(p, 0755); err != nil { //nolint:gosec // G301: the output directory is read by other services
 			return fmt.Errorf("failed to create directory %s: %w", p, err)
 		}
 	}

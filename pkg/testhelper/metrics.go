@@ -16,7 +16,7 @@ func MetricValue(t *testing.T, h http.Handler, name, topic string) float64 {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("metrics endpoint returned %d: %s", rec.Code, rec.Body.String())
 	}
