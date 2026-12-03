@@ -28,7 +28,10 @@ func TestPayloadUnmarshal(t *testing.T) {
 	}
 
 	want := Payload{
-		Properties: Properties{DataID: "fr-meteofrance/data/core/weather/surface-based-observations/synop/A_ISMD01LFPW"},
+		Properties: Properties{
+			DataID:  "fr-meteofrance/data/core/weather/surface-based-observations/synop/A_ISMD01LFPW",
+			PubTime: "2026-01-01T00:00:00Z",
+		},
 		Links: []Link{
 			{Href: "https://example.org/file.bufr4", Rel: "canonical", Type: "application/octet-stream"},
 			{Href: "https://example.org/meta", Rel: "via", Type: "text/html"},

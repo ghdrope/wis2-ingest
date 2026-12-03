@@ -52,39 +52,128 @@ func TestNew(t *testing.T) {
 }
 
 // TestCounters verifies success/failure counters are exported under the
-// names used by the Grafana dashboards, labelled by topic.
+// names used by the Grafana dashboards, labelled by topic, and failures also
+// by reason.
 func TestCounters(t *testing.T) {
 	m, h := shared(t)
 	ctx := context.Background()
 	topic := uniqueTopic("test/counters")
 
+	m.IncReceived(ctx, topic)
 	m.IncSuccess(ctx, topic)
 	m.IncSuccess(ctx, topic)
-	m.IncFailure(ctx, topic)
+	m.IncFailure(ctx, topic, FailureAuth)
+	m.IncFailure(ctx, topic, FailureAuth)
+	m.IncFailure(ctx, topic, FailureInvalidBUFR)
+	m.IncSkipped(ctx, topic, SkipDuplicate)
 
-	if got := testhelper.MetricValue(t, h, "wis2_ingest_files_success_total", topic); got != 2 {
-		t.Errorf("wis2_ingest_files_success_total = %v; want 2", got)
+	tests := []struct {
+		name   string
+		labels []string
+		want   float64
+	}{
+		{"wis2_ingest_messages_received_total", []string{"topic", topic}, 1},
+		{"wis2_ingest_files_success_total", []string{"topic", topic}, 2},
+		{"wis2_ingest_files_failed_total", []string{"topic", topic, "reason", "auth"}, 2},
+		{"wis2_ingest_files_failed_total", []string{"topic", topic, "reason", "invalid_bufr"}, 1},
+		{"wis2_ingest_files_skipped_total", []string{"topic", topic, "reason", "duplicate"}, 1},
+		{"wis2_ingest_files_success_total", []string{"topic", "other/topic"}, 0},
 	}
-	if got := testhelper.MetricValue(t, h, "wis2_ingest_files_failed_total", topic); got != 1 {
-		t.Errorf("wis2_ingest_files_failed_total = %v; want 1", got)
-	}
-	if got := testhelper.MetricValue(t, h, "wis2_ingest_files_success_total", "other/topic"); got != 0 {
-		t.Errorf("counter leaked to another topic: %v", got)
+	for _, tt := range tests {
+		got, _ := testhelper.MetricSample(t, h, tt.name, tt.labels...)
+		if got != tt.want {
+			t.Errorf("%s%v = %v; want %v", tt.name, tt.labels, got, tt.want)
+		}
 	}
 }
 
-// TestObserveLatency verifies latency is recorded in seconds.
+// TestObserveLatency verifies latency is recorded in seconds, in buckets
+// that separate sub-second downloads.
 func TestObserveLatency(t *testing.T) {
 	m, h := shared(t)
 	topic := uniqueTopic("test/latency")
 
-	m.ObserveLatency(context.Background(), topic, time.Now().Add(-2*time.Second))
+	m.ObserveLatency(context.Background(), topic, time.Now().Add(-300*time.Millisecond))
 
 	if got := testhelper.MetricValue(t, h, "wis2_ingest_latency_seconds_count", topic); got != 1 {
 		t.Errorf("wis2_ingest_latency_seconds_count = %v; want 1", got)
 	}
-	if got := testhelper.MetricValue(t, h, "wis2_ingest_latency_seconds_sum", topic); got < 2 || got > 10 {
-		t.Errorf("wis2_ingest_latency_seconds_sum = %v; want ~2 (seconds)", got)
+	if got := testhelper.MetricValue(t, h, "wis2_ingest_latency_seconds_sum", topic); got < 0.3 || got > 5 {
+		t.Errorf("wis2_ingest_latency_seconds_sum = %v; want ~0.3 (seconds)", got)
+	}
+	assertBucket(t, h, "wis2_ingest_latency_seconds_bucket", topic, "0.25", 0)
+	assertBucket(t, h, "wis2_ingest_latency_seconds_bucket", topic, "5", 1)
+}
+
+// TestObserveDelay verifies the delay from pubtime is recorded in seconds,
+// a missing pubtime is ignored and a future one counts as no delay.
+func TestObserveDelay(t *testing.T) {
+	m, h := shared(t)
+	ctx := context.Background()
+	topic := uniqueTopic("test/delay")
+
+	m.ObserveDelay(ctx, topic, time.Now().Add(-90*time.Second))
+	m.ObserveDelay(ctx, topic, time.Now().Add(time.Hour)) // clock skew
+	m.ObserveDelay(ctx, topic, time.Time{})               // no pubtime
+
+	if got := testhelper.MetricValue(t, h, "wis2_ingest_delay_seconds_count", topic); got != 2 {
+		t.Errorf("wis2_ingest_delay_seconds_count = %v; want 2", got)
+	}
+	if got := testhelper.MetricValue(t, h, "wis2_ingest_delay_seconds_sum", topic); got < 90 || got > 100 {
+		t.Errorf("wis2_ingest_delay_seconds_sum = %v; want ~90", got)
+	}
+	assertBucket(t, h, "wis2_ingest_delay_seconds_bucket", topic, "1", 1)   // the skewed one
+	assertBucket(t, h, "wis2_ingest_delay_seconds_bucket", topic, "60", 1)  // not the 90 s one
+	assertBucket(t, h, "wis2_ingest_delay_seconds_bucket", topic, "120", 2) // both
+}
+
+func assertBucket(t *testing.T, h http.Handler, name, topic, le string, want float64) {
+	t.Helper()
+	got, ok := testhelper.MetricSample(t, h, name, "topic", topic, "le", le)
+	if !ok {
+		t.Fatalf("%s{le=%q} not exported", name, le)
+	}
+	if got != want {
+		t.Errorf("%s{le=%q} = %v; want %v", name, le, got, want)
+	}
+}
+
+// TestConnectionMetrics verifies the connection gauge follows SetConnected
+// and lost connections are counted.
+func TestConnectionMetrics(t *testing.T) {
+	m, h := shared(t)
+
+	before, _ := testhelper.MetricSample(t, h, "wis2_ingest_mqtt_connection_lost_total")
+	m.IncConnectionLost(context.Background())
+	if got, _ := testhelper.MetricSample(t, h, "wis2_ingest_mqtt_connection_lost_total"); got != before+1 {
+		t.Errorf("wis2_ingest_mqtt_connection_lost_total = %v; want %v", got, before+1)
+	}
+
+	for _, connected := range []bool{true, false} {
+		m.SetConnected(connected)
+		want := 0.0
+		if connected {
+			want = 1
+		}
+		got, ok := testhelper.MetricSample(t, h, "wis2_ingest_mqtt_connected")
+		if !ok || got != want {
+			t.Errorf("after SetConnected(%v): wis2_ingest_mqtt_connected = %v (present %v); want %v", connected, got, ok, want)
+		}
+	}
+}
+
+// TestLastSuccessTimestamp verifies the gauge holds the Unix time of the
+// last stored file.
+func TestLastSuccessTimestamp(t *testing.T) {
+	m, h := shared(t)
+
+	before := float64(time.Now().Unix())
+	m.IncSuccess(context.Background(), uniqueTopic("test/last-success"))
+	after := float64(time.Now().Unix()) + 1
+
+	got, ok := testhelper.MetricSample(t, h, "wis2_ingest_last_success_timestamp_seconds")
+	if !ok || got < before || got > after {
+		t.Errorf("wis2_ingest_last_success_timestamp_seconds = %v (present %v); want between %v and %v", got, ok, before, after)
 	}
 }
 
@@ -93,7 +182,12 @@ func TestObserveLatency(t *testing.T) {
 func TestNilMetricsIsSafe(t *testing.T) {
 	var m *Metrics
 	ctx := context.Background()
+	m.IncReceived(ctx, "t")
 	m.IncSuccess(ctx, "t")
-	m.IncFailure(ctx, "t")
+	m.IncFailure(ctx, "t", FailureDownload)
+	m.IncSkipped(ctx, "t", SkipLocked)
 	m.ObserveLatency(ctx, "t", time.Now())
+	m.ObserveDelay(ctx, "t", time.Now())
+	m.SetConnected(true)
+	m.IncConnectionLost(ctx)
 }

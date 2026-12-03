@@ -196,6 +196,9 @@ func TestOnConnect(t *testing.T) {
 	if !c.Connected() {
 		t.Error("Connected() = false after subscribing to every topic")
 	}
+	if got := connectedGauge(t); got != 1 {
+		t.Errorf("wis2_ingest_mqtt_connected = %v; want 1", got)
+	}
 	if len(fake.handlers) != 2 || fake.handlers[ok1] == nil || fake.handlers[ok2] == nil {
 		t.Fatalf("subscribed topics = %v; want %s and %s", fake.handlers, ok1, ok2)
 	}
@@ -206,16 +209,36 @@ func TestOnConnect(t *testing.T) {
 	}
 }
 
-// TestOnConnectionLost verifies the client is marked disconnected.
+// TestOnConnectionLost verifies the client is marked disconnected, in the
+// probes and the metrics, and the lost connection is counted.
 func TestOnConnectionLost(t *testing.T) {
 	c := newTestClient(t)
-	c.connected.Store(true)
+	c.setConnected(true)
+	_, h := testMetrics(t)
+	lostBefore, _ := testhelper.MetricSample(t, h, "wis2_ingest_mqtt_connection_lost_total")
 
 	c.onConnectionLost(nil, errors.New("broker went away"))
 
 	if c.Connected() {
 		t.Error("Connected() = true after onConnectionLost")
 	}
+	if got := connectedGauge(t); got != 0 {
+		t.Errorf("wis2_ingest_mqtt_connected = %v; want 0", got)
+	}
+	if got, _ := testhelper.MetricSample(t, h, "wis2_ingest_mqtt_connection_lost_total"); got != lostBefore+1 {
+		t.Errorf("wis2_ingest_mqtt_connection_lost_total = %v; want %v", got, lostBefore+1)
+	}
+}
+
+// connectedGauge returns the current value of wis2_ingest_mqtt_connected.
+func connectedGauge(t *testing.T) float64 {
+	t.Helper()
+	_, h := testMetrics(t)
+	v, ok := testhelper.MetricSample(t, h, "wis2_ingest_mqtt_connected")
+	if !ok {
+		t.Fatal("wis2_ingest_mqtt_connected not exported")
+	}
+	return v
 }
 
 // TestClientOptions verifies the broker address, TLS, credentials and
@@ -262,6 +285,9 @@ func TestOnConnectSubscriptionFailure(t *testing.T) {
 
 	if c.Connected() {
 		t.Error("Connected() = true with a failed subscription; want false")
+	}
+	if got := connectedGauge(t); got != 0 {
+		t.Errorf("wis2_ingest_mqtt_connected = %v with a failed subscription; want 0", got)
 	}
 	if len(fake.handlers) != 2 || fake.handlers[ok1] == nil || fake.handlers[ok2] == nil {
 		t.Fatalf("subscribed topics = %v; want %s and %s", fake.handlers, ok1, ok2)
