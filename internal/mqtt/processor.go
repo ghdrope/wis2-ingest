@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ghdrope/wis2-ingest/internal/config"
+	"github.com/ghdrope/wis2-ingest/internal/metrics"
 	"github.com/ghdrope/wis2-ingest/internal/validate"
 
 	"go.uber.org/zap"
@@ -40,15 +41,16 @@ func NewProcessor(c *Client) *Processor {
 // Process executes full message processing pipeline.
 func (p *Processor) Process(msg Msg) {
 
-	start := time.Now()
 	topic := msg.Topic()
 	ctx := context.Background()
+
+	p.client.metrics.IncReceived(ctx, topic)
 
 	var payload Payload
 
 	if err := json.Unmarshal(msg.Payload(), &payload); err != nil {
 		p.client.logger.Error("invalid JSON payload", zap.Error(err), zap.String("topic", topic))
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureInvalidMessage)
 		return
 	}
 
@@ -57,19 +59,40 @@ func (p *Processor) Process(msg Msg) {
 
 	if err := os.MkdirAll(pendingDir, 0755); err != nil { //nolint:gosec // G301: same permissions as the output directory
 		p.client.logger.Error("failed to create pending directory", zap.Error(err), zap.String("dir", pendingDir))
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureStorage)
 		return
 	}
 
 	authPolicy := p.client.findAuthPolicy(topic)
+	pubTime := parsePubTime(payload.Properties.PubTime)
 
+	valid := 0
 	for _, link := range payload.Links {
 		if !isValidLink(link) {
 			continue
 		}
 
-		p.processLink(ctx, topic, link, pendingDir, outputDir, authPolicy, start)
+		valid++
+		p.processLink(ctx, topic, link, pendingDir, outputDir, authPolicy, pubTime)
 	}
+
+	// A notification without any downloadable link stores nothing and
+	// fails nothing; count it, or a change in the link format of a
+	// publisher would go unnoticed.
+	if valid == 0 {
+		p.client.logger.Warn("no downloadable link in notification", zap.String("topic", topic))
+		p.client.metrics.IncSkipped(ctx, topic, metrics.SkipNoValidLink)
+	}
+}
+
+// parsePubTime parses the pubtime of a notification. It returns the zero
+// time when the field is missing or invalid, so no delay is recorded.
+func parsePubTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }
 
 // processLink handles download → validate → store for a single link.
@@ -80,8 +103,10 @@ func (p *Processor) processLink(
 	pendingDir string,
 	outputDir string,
 	authPolicy *config.AuthPolicy,
-	start time.Time,
+	pubTime time.Time,
 ) {
+
+	start := time.Now()
 
 	// Idempotency key
 	key := fmt.Sprintf("%s|%s|%s", topic, link.Href, link.Type)
@@ -93,11 +118,13 @@ func (p *Processor) processLink(
 
 	// Idempotency check
 	if _, err := os.Stat(finalPath); err == nil {
+		p.client.metrics.IncSkipped(ctx, topic, metrics.SkipDuplicate)
 		return
 	}
 
 	lockFile, ok := acquireLock(lockPath)
 	if !ok {
+		p.client.metrics.IncSkipped(ctx, topic, metrics.SkipLocked)
 		return // already being processed
 	}
 	defer func() {
@@ -108,12 +135,14 @@ func (p *Processor) processLink(
 	// Another worker may have stored the file between the check above and
 	// taking the lock.
 	if _, err := os.Stat(finalPath); err == nil {
+		p.client.metrics.IncSkipped(ctx, topic, metrics.SkipDuplicate)
 		return
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link.Href, nil)
 	if err != nil {
-		p.client.logger.Error("failed to create request", zap.Error(err))
+		p.client.logger.Error("failed to create request", zap.Error(err), zap.String("href", link.Href))
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureRequest)
 		return
 	}
 
@@ -127,7 +156,7 @@ func (p *Processor) processLink(
 				zap.String("policy", authPolicy.Name),
 			)
 
-			p.client.metrics.IncFailure(ctx, topic)
+			p.client.metrics.IncFailure(ctx, topic, metrics.FailureAuthSecret)
 			return
 		}
 
@@ -140,7 +169,7 @@ func (p *Processor) processLink(
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		p.client.logger.Error("download failed", zap.Error(err), zap.String("href", link.Href))
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureDownload)
 		return
 	}
 
@@ -149,18 +178,18 @@ func (p *Processor) processLink(
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		msg := "download failed"
+		msg, reason := "download failed", metrics.FailureHTTPStatus
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			msg = "authentication failed"
+			msg, reason = "authentication failed", metrics.FailureAuth
 		}
 		p.client.logger.Error(msg, zap.Int("status", resp.StatusCode), zap.String("href", link.Href))
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, reason)
 		return
 	}
 
 	if err := p.client.saveToFile(tmpPath, resp.Body); err != nil {
 		p.client.logger.Error("failed to store file", zap.Error(err), zap.String("file", tmpPath))
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureStorage)
 		_ = os.Remove(tmpPath)
 		return
 	}
@@ -171,7 +200,7 @@ func (p *Processor) processLink(
 
 		_ = os.Remove(tmpPath)
 
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureInvalidBUFR)
 		return
 	}
 
@@ -183,12 +212,13 @@ func (p *Processor) processLink(
 			zap.String("dest", finalPath),
 		)
 
-		p.client.metrics.IncFailure(ctx, topic)
+		p.client.metrics.IncFailure(ctx, topic, metrics.FailureStorage)
 		return
 	}
 
 	p.client.metrics.IncSuccess(ctx, topic)
 	p.client.metrics.ObserveLatency(ctx, topic, start)
+	p.client.metrics.ObserveDelay(ctx, topic, pubTime)
 
 	p.client.logger.Info("stored file",
 		zap.String("file", finalPath),
