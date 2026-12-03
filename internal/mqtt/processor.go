@@ -80,7 +80,11 @@ func (p *Processor) Process(msg Msg) {
 	// fails nothing; count it, or a change in the link format of a
 	// publisher would go unnoticed.
 	if valid == 0 {
-		p.client.logger.Warn("no downloadable link in notification", zap.String("topic", topic))
+		p.client.logger.Warn("no downloadable link in notification",
+			zap.String("topic", topic),
+			zap.String("data_id", payload.Properties.DataID),
+			zap.Strings("links", describeLinks(payload.Links)),
+		)
 		p.client.metrics.IncSkipped(ctx, topic, metrics.SkipNoValidLink)
 	}
 }
@@ -248,14 +252,35 @@ func acquireLock(path string) (*os.File, bool) {
 	return f, err == nil
 }
 
+// bufrMediaTypes are the link types that may point to a BUFR file.
+// Publishers differ: some announce BUFR as a generic binary, others with a
+// BUFR type. The content is validated after the download in any case.
+var bufrMediaTypes = map[string]bool{
+	"application/octet-stream": true,
+	"application/bufr":         true,
+	"application/x-bufr":       true,
+}
+
 // isValidLink reports whether a link is eligible for download.
 //
 // A valid link must:
 //   - have Rel set to "canonical"
 //   - contain a non-empty Href
-//   - have a MIME type containing "application/octet-stream"
+//   - have one of bufrMediaTypes as media type (parameters such as
+//     "; charset=binary" and letter case are ignored)
 func isValidLink(link Link) bool {
+	mediaType, _, _ := strings.Cut(link.Type, ";")
 	return link.Rel == "canonical" &&
 		link.Href != "" &&
-		strings.Contains(link.Type, "application/octet-stream")
+		bufrMediaTypes[strings.ToLower(strings.TrimSpace(mediaType))]
+}
+
+// describeLinks returns "rel type" for each link, to log why none of them
+// was downloaded.
+func describeLinks(links []Link) []string {
+	out := make([]string, 0, len(links))
+	for _, l := range links {
+		out = append(out, l.Rel+" "+l.Type)
+	}
+	return out
 }

@@ -1,6 +1,7 @@
 package mqtt
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/ghdrope/wis2-ingest/pkg/testhelper"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 const validBUFR = "BUFR\x00\x00\x00\x04fake-bufr-body7777"
@@ -221,6 +223,48 @@ func TestProcessIgnoresInvalidLinks(t *testing.T) {
 		t.Errorf("unexpected files: %v", files)
 	}
 	assertSkipped(t, topic, metrics.SkipNoValidLink, 1)
+}
+
+// TestProcessLogsLinksWhenNoneIsValid verifies the warning for a
+// notification without a downloadable link shows its links, to tell why.
+func TestProcessLogsLinksWhenNoneIsValid(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	c := newTestClient(t)
+	c.logger = zap.New(core)
+
+	NewProcessor(c).Process(message(t, uniqueTopic("test/process/log-links"),
+		Link{Href: "http://x/doc", Rel: "service-doc", Type: "text/html"},
+		Link{Href: "http://x/f.nc", Rel: "canonical", Type: "application/netcdf"},
+	))
+
+	entries := logs.FilterMessage("no downloadable link in notification").All()
+	if len(entries) != 1 {
+		t.Fatalf("warnings = %d; want 1", len(entries))
+	}
+	got := fmt.Sprint(entries[0].ContextMap()["links"])
+	want := "[service-doc text/html canonical application/netcdf]"
+	if got != want {
+		t.Errorf("logged links = %s; want %s", got, want)
+	}
+}
+
+// TestProcessStoresBUFRMediaType verifies a link announced as
+// application/bufr (as EUMETSAT publishes them) is downloaded and stored.
+func TestProcessStoresBUFRMediaType(t *testing.T) {
+	topic := uniqueTopic("test/process/bufr-type")
+	srv, hits := fileServer(t, http.StatusOK, validBUFR)
+	c := newTestClient(t)
+	link := Link{Href: srv.URL + "/f.bin", Rel: "canonical", Type: "application/bufr"}
+
+	NewProcessor(c).Process(message(t, topic, link))
+
+	if hits.Load() != 1 {
+		t.Errorf("server hits = %d; want 1", hits.Load())
+	}
+	if _, err := os.Stat(expectedFinalPath(c.cfg.OutputDir, topic, link)); err != nil {
+		t.Errorf("expected stored file: %v", err)
+	}
+	assertSkipped(t, topic, metrics.SkipNoValidLink, 0)
 }
 
 // TestProcessFailures verifies each failure mode stores nothing, leaves no
@@ -437,6 +481,11 @@ func TestIsValidLink(t *testing.T) {
 	}{
 		{name: "canonical octet-stream", link: bufrLink("http://x/f"), want: true},
 		{name: "octet-stream with parameters", link: Link{Href: "http://x/f", Rel: "canonical", Type: "application/octet-stream; charset=binary"}, want: true},
+		{name: "bufr", link: Link{Href: "http://x/f", Rel: "canonical", Type: "application/bufr"}, want: true},
+		{name: "x-bufr", link: Link{Href: "http://x/f", Rel: "canonical", Type: "application/x-bufr"}, want: true},
+		{name: "bufr upper case", link: Link{Href: "http://x/f", Rel: "canonical", Type: "Application/BUFR"}, want: true},
+		{name: "netcdf", link: Link{Href: "http://x/f", Rel: "canonical", Type: "application/netcdf"}},
+		{name: "type only containing octet-stream", link: Link{Href: "http://x/f", Rel: "canonical", Type: "application/octet-stream-foo"}},
 		{name: "not canonical", link: Link{Href: "http://x/f", Rel: "via", Type: "application/octet-stream"}},
 		{name: "wrong type", link: Link{Href: "http://x/f", Rel: "canonical", Type: "application/json"}},
 		{name: "empty href", link: Link{Rel: "canonical", Type: "application/octet-stream"}},
