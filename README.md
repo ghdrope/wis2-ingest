@@ -8,7 +8,7 @@ WIS2 announces new data through MQTT notifications. `wis2-ingest` subscribes to 
 
 For every notification on a subscribed topic:
 
-1. Picks the download links (`rel: canonical`, type `application/octet-stream`).
+1. Picks the download links (`rel: canonical`, type `application/octet-stream`, `application/bufr` or `application/x-bufr`).
 2. Downloads the file, with a 2 minute timeout, using the credentials of the matching [auth policy](#auth-policies) if there is one.
 3. Checks the file has the BUFR start and end markers, so HTML error pages and other content are not stored.
 4. Saves it to the output directory as `<hash>.bufr`, where the hash comes from the topic and the link.

@@ -15,16 +15,18 @@ import (
 )
 
 // latencyBuckets are the bucket boundaries, in seconds, of the time taken to
-// download, validate and store one file. Downloads time out after 2 minutes.
+// download, validate and store one file. Downloads time out after 2 minutes;
+// in production most files take less than 50 ms.
 //
 // They must be set explicitly: the OpenTelemetry defaults (0, 5, 10, 25, ...
 // 10000) are meant for milliseconds, and in seconds every file falls into the
 // first bucket.
-var latencyBuckets = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120}
+var latencyBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120}
 
 // delayBuckets are the bucket boundaries, in seconds, of the time between the
-// publication of a notification and the file being stored.
-var delayBuckets = []float64{1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600}
+// publication of a notification and the file being stored. In production it
+// is usually under a second.
+var delayBuckets = []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600}
 
 // Metrics provides OpenTelemetry metrics tracking for a service.
 type Metrics struct {
