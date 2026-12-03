@@ -69,15 +69,50 @@ func failureCount(t *testing.T, topic string) float64 {
 	return testhelper.MetricValue(t, h, "wis2_ingest_files_failed_total", topic)
 }
 
+// metricCount returns the value of a sample of name for topic, with the
+// given extra label pairs (e.g. "reason", "auth").
+func metricCount(t *testing.T, name, topic string, labels ...string) float64 {
+	t.Helper()
+	_, h := testMetrics(t)
+	v, _ := testhelper.MetricSample(t, h, name, append([]string{"topic", topic}, labels...)...)
+	return v
+}
+
+// assertFailure checks a topic has exactly one failure, with reason.
+func assertFailure(t *testing.T, topic string, reason metrics.FailureReason) {
+	t.Helper()
+	if got := failureCount(t, topic); got != 1 {
+		t.Errorf("failure count = %v; want 1", got)
+	}
+	if got := metricCount(t, "wis2_ingest_files_failed_total", topic, "reason", string(reason)); got != 1 {
+		t.Errorf("failures with reason %q = %v; want 1", reason, got)
+	}
+}
+
+// assertSkipped checks the number of links of a topic skipped for reason.
+func assertSkipped(t *testing.T, topic string, reason metrics.SkipReason, want float64) {
+	t.Helper()
+	if got := metricCount(t, "wis2_ingest_files_skipped_total", topic, "reason", string(reason)); got != want {
+		t.Errorf("skipped with reason %q = %v; want %v", reason, got, want)
+	}
+}
+
 // bufrLink returns a link that passes isValidLink.
 func bufrLink(href string) Link {
 	return Link{Href: href, Rel: "canonical", Type: "application/octet-stream"}
 }
 
-// message builds a WIS2 notification message with the given links.
+// message builds a WIS2 notification message with the given links and no
+// pubtime.
 func message(t *testing.T, topic string, links ...Link) testhelper.MqttMessage {
 	t.Helper()
-	data, err := json.Marshal(Payload{Properties: Properties{DataID: "id"}, Links: links})
+	return messageAt(t, topic, "", links...)
+}
+
+// messageAt builds a WIS2 notification message published at pubTime.
+func messageAt(t *testing.T, topic, pubTime string, links ...Link) testhelper.MqttMessage {
+	t.Helper()
+	data, err := json.Marshal(Payload{Properties: Properties{DataID: "id", PubTime: pubTime}, Links: links})
 	if err != nil {
 		t.Fatal(err)
 	}

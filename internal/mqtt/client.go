@@ -109,14 +109,21 @@ func (c *Client) onConnect(client mqtt.Client) {
 		c.logger.Info("subscribed to topic", zap.String("topic", topic))
 	}
 
-	c.connected.Store(subscribed)
+	c.setConnected(subscribed)
 }
 
 // onConnectionLost marks the client as disconnected. paho reconnects on its
 // own and calls onConnect again.
 func (c *Client) onConnectionLost(_ mqtt.Client, err error) {
 	c.logger.Error("MQTT connection lost", zap.Error(err))
-	c.connected.Store(false)
+	c.metrics.IncConnectionLost(context.Background())
+	c.setConnected(false)
+}
+
+// setConnected records the connection state for the probes and the metrics.
+func (c *Client) setConnected(connected bool) {
+	c.connected.Store(connected)
+	c.metrics.SetConnected(connected)
 }
 
 // connectLoop manages the connection lifecycle: it connects, and
@@ -158,7 +165,7 @@ func (c *Client) connectLoop(ctx context.Context) {
 		<-ctx.Done()
 		c.logger.Info("Disconnecting from MQTT broker")
 		c.client.Disconnect(250)
-		c.connected.Store(false)
+		c.setConnected(false)
 		return
 	}
 }

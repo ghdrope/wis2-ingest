@@ -81,10 +81,20 @@ For local runs, put the file at `hack/debug/auth-policies.yaml` (it is git-ignor
 
 The HTTP server on `PORT` exposes:
 
-- `/metrics`: Prometheus metrics, labelled by topic:
-  - `wis2_ingest_files_success_total`
-  - `wis2_ingest_files_failed_total`
-  - `wis2_ingest_latency_seconds`
+- `/metrics`: Prometheus metrics:
+
+  | Metric | Labels | What it counts |
+  | --- | --- | --- |
+  | `wis2_ingest_messages_received_total` | `topic` | Notifications received, before processing |
+  | `wis2_ingest_files_success_total` | `topic` | Files stored |
+  | `wis2_ingest_files_failed_total` | `topic`, `reason` | Files not stored: `invalid_message`, `request`, `auth_secret`, `download`, `auth` (HTTP 401/403), `http_status`, `invalid_bufr`, `storage` |
+  | `wis2_ingest_files_skipped_total` | `topic`, `reason` | Links not downloaded: `duplicate` (already stored), `locked` (another replica is on it), `no_valid_link` (notification without a downloadable link) |
+  | `wis2_ingest_latency_seconds` | `topic` | Histogram: time to download, validate and store one file |
+  | `wis2_ingest_delay_seconds` | `topic` | Histogram: time from the notification's `pubtime` to the file being stored |
+  | `wis2_ingest_last_success_timestamp_seconds` | | Unix time of the last file stored; absent until the first one |
+  | `wis2_ingest_mqtt_connected` | | 1 while connected and subscribed to every topic |
+  | `wis2_ingest_mqtt_connection_lost_total` | | Connections to the broker lost |
+
 - `/ready`: OK while the client is connected and subscribed to every topic.
 - `/live`: fails only after the client has been disconnected for 5 minutes, so short broker outages don't restart the pod.
 

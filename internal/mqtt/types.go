@@ -3,6 +3,9 @@ package mqtt
 // Properties represents metadata from incoming MQTT messages.
 type Properties struct {
 	DataID string `json:"data_id"`
+
+	// PubTime is when the notification was published (RFC 3339, UTC).
+	PubTime string `json:"pubtime"`
 }
 
 // Link represents a downloadable resource in an MQTT message.
