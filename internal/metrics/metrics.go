@@ -8,6 +8,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	prom "go.opentelemetry.io/otel/exporters/prometheus"
@@ -41,6 +42,7 @@ type Metrics struct {
 	// Read by the observable gauges when /metrics is scraped.
 	connected   atomic.Bool
 	lastSuccess atomic.Uint64 // math.Float64bits of a Unix time in seconds; 0 until the first success
+	subscribed  atomic.Pointer[[]string]
 }
 
 // New initializes OpenTelemetry metrics for the specified service and
@@ -102,6 +104,21 @@ func New(service string) (*Metrics, http.Handler, error) {
 				o.Observe(1)
 			} else {
 				o.Observe(0)
+			}
+			return nil
+		}),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	_, err = meter.Int64ObservableGauge("wis2_ingest_subscribed",
+		metric.WithDescription("1 for each topic the ingestor is configured to subscribe to. Lets alerts ignore topics that were removed on purpose."),
+		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
+			if topics := m.subscribed.Load(); topics != nil {
+				for _, topic := range *topics {
+					o.Observe(1, metric.WithAttributes(attribute.String("topic", topic)))
+				}
 			}
 			return nil
 		}),
