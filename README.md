@@ -15,6 +15,8 @@ For every notification on a subscribed topic:
 
 A file already in the output directory is not downloaded again, and several replicas can share one output directory: a lock file makes sure only one of them downloads each file. Files are written to `pending_validation/` first and only moved to the output directory once they pass the check, so whatever reads that directory never sees a partial file.
 
+Notifications are queued and processed by 8 download workers, so slow downloads (e.g. a global cache that does not answer) never block the connection to the broker. If the queue (10,000 notifications) is full, new notifications are dropped and counted as `queue_full`.
+
 If the connection to the broker drops, the client reconnects and subscribes again on its own.
 
 ## Install
@@ -87,7 +89,7 @@ The HTTP server on `PORT` exposes:
   | --- | --- | --- |
   | `wis2_ingest_messages_received_total` | `topic` | Notifications received, before processing |
   | `wis2_ingest_files_success_total` | `topic` | Files stored |
-  | `wis2_ingest_files_failed_total` | `topic`, `reason` | Files not stored: `invalid_message`, `request`, `auth_secret`, `download`, `auth` (HTTP 401/403), `http_status`, `invalid_bufr`, `storage` |
+  | `wis2_ingest_files_failed_total` | `topic`, `reason` | Files not stored: `invalid_message`, `request`, `auth_secret`, `download`, `auth` (HTTP 401/403), `http_status`, `invalid_bufr`, `storage`, `queue_full` (download queue full, notification dropped) |
   | `wis2_ingest_files_skipped_total` | `topic`, `reason` | Links not downloaded: `duplicate` (already stored), `locked` (another replica is on it), `no_valid_link` (notification without a downloadable link) |
   | `wis2_ingest_latency_seconds` | `topic` | Histogram: time to download, validate and store one file |
   | `wis2_ingest_delay_seconds` | `topic` | Histogram: time from the notification's `pubtime` to the file being stored |

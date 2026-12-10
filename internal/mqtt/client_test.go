@@ -184,7 +184,7 @@ func (f *fakeMQTT) Subscribe(topic string, qos byte, h pahomqtt.MessageHandler) 
 }
 
 // TestOnConnect verifies every configured topic is subscribed, the client is
-// marked connected, and received messages reach the processor.
+// marked connected, and received messages reach the download queue.
 func TestOnConnect(t *testing.T) {
 	c := newTestClient(t)
 	ok1, ok2 := uniqueTopic("test/onconnect/a"), uniqueTopic("test/onconnect/b")
@@ -204,8 +204,8 @@ func TestOnConnect(t *testing.T) {
 	}
 
 	fake.handlers[ok1](fake, testhelper.MqttMessage{TopicField: ok1, PayloadField: []byte("not json")})
-	if got := failureCount(t, ok1); got != 1 {
-		t.Errorf("failure count = %v; want 1 (message must reach the processor)", got)
+	if got := len(c.queue); got != 1 {
+		t.Errorf("queued messages = %d; want 1 (message must reach the download queue)", got)
 	}
 }
 
