@@ -55,6 +55,7 @@ func newIngestorCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			metricsInstance.SetSubscribed(cfg.Topics)
 			mux.Handle("/metrics", metricsHandler)
 
 			// MQTT

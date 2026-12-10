@@ -96,6 +96,7 @@ The HTTP server on `PORT` exposes:
   | `wis2_ingest_last_success_timestamp_seconds` | | Unix time of the last file stored; absent until the first one |
   | `wis2_ingest_mqtt_connected` | | 1 while connected and subscribed to every topic |
   | `wis2_ingest_mqtt_connection_lost_total` | | Connections to the broker lost |
+  | `wis2_ingest_subscribed` | `topic` | 1 for each configured topic (as written in the configuration, wildcards included); alerts on stale topics can join on it to ignore topics removed on purpose |
 
 - `/ready`: OK while the client is connected and subscribed to every topic.
 - `/live`: fails only after the client has been disconnected for 5 minutes, so short broker outages don't restart the pod.
