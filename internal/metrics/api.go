@@ -22,6 +22,7 @@ const (
 	FailureHTTPStatus     FailureReason = "http_status"     // any other non-200 response
 	FailureInvalidBUFR    FailureReason = "invalid_bufr"    // downloaded content is not BUFR
 	FailureStorage        FailureReason = "storage"         // the file could not be written or moved
+	FailureQueueFull      FailureReason = "queue_full"      // the download queue was full: notification dropped
 )
 
 // SkipReason says why a link was not downloaded. It is the "reason" label of
