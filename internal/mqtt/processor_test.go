@@ -1,6 +1,7 @@
 package mqtt
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -457,18 +458,99 @@ func TestProcessWithoutMetrics(t *testing.T) {
 	}
 }
 
-// TestMessageHandlerDelegatesToProcessor verifies the MQTT entrypoint runs
-// the processing pipeline.
-func TestMessageHandlerDelegatesToProcessor(t *testing.T) {
+// TestMessageHandlerQueuesForWorkers verifies the MQTT entrypoint queues the
+// notification and a download worker stores the file.
+func TestMessageHandlerQueuesForWorkers(t *testing.T) {
 	topic := uniqueTopic("test/handler")
 	srv, _ := fileServer(t, http.StatusOK, validBUFR)
 	c := newTestClient(t)
 	link := bufrLink(srv.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.startWorkers(ctx)
 
 	c.messageHandler(message(t, topic, link))
 
-	if _, err := os.Stat(expectedFinalPath(c.cfg.OutputDir, topic, link)); err != nil {
-		t.Errorf("expected stored file: %v", err)
+	path := expectedFinalPath(c.cfg.OutputDir, topic, link)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("file not stored by the workers")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestMessageHandlerDoesNotBlock verifies a download that hangs does not hold
+// the MQTT handler (which would stop the keepalive), and that a full queue
+// drops the notification and counts it.
+func TestMessageHandlerDoesNotBlock(t *testing.T) {
+	topic := uniqueTopic("test/handler/full")
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { <-release }))
+	c := newTestClient(t)
+	c.queue = make(chan Msg, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	c.startWorkers(ctx)
+	// Runs before the TempDir cleanup: let the hung downloads end (as
+	// invalid BUFR) so the workers leave no file behind.
+	t.Cleanup(func() {
+		close(release)
+		waitFor(t, func() bool {
+			return metricCount(t, "wis2_ingest_files_failed_total", topic, "reason", string(metrics.FailureInvalidBUFR)) == downloadWorkers+1
+		})
+		cancel()
+		srv.Close()
+	})
+
+	done := make(chan struct{})
+	go func() {
+		// downloadWorkers hang on the server, one waits in the queue, one more is dropped.
+		for i := 0; i < downloadWorkers+2; i++ {
+			c.messageHandler(message(t, topic, bufrLink(fmt.Sprintf("%s/%d", srv.URL, i))))
+			if i < downloadWorkers {
+				waitFor(t, func() bool { return len(c.queue) == 0 })
+			}
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("messageHandler blocked")
+	}
+	if got := metricCount(t, "wis2_ingest_files_failed_total", topic, "reason", string(metrics.FailureQueueFull)); got != 1 {
+		t.Errorf("queue_full failures = %v; want 1", got)
+	}
+}
+
+// waitFor waits up to 5 seconds for cond.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Error("condition not met in time")
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestWorkerStopsWithContext verifies the workers stop when ctx is cancelled.
+func TestWorkerStopsWithContext(t *testing.T) {
+	c := newTestClient(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { c.worker(ctx); close(stopped) }()
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not stop")
 	}
 }
 

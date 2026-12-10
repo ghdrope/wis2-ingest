@@ -24,6 +24,7 @@ type Client struct {
 	logger    *zap.Logger
 	client    mqtt.Client
 	connected atomic.Bool
+	queue     chan Msg // notifications waiting for a download worker
 
 	metrics *metrics.Metrics
 }
@@ -38,6 +39,7 @@ func NewClient(cfg *config.IngestOptions, logger *zap.Logger, m *metrics.Metrics
 		cfg:     cfg,
 		logger:  logger,
 		metrics: m,
+		queue:   make(chan Msg, queueSize),
 	}
 }
 
@@ -51,9 +53,11 @@ func clientID() string {
 	return "wis2-ingest-" + hex.EncodeToString(b)
 }
 
-// Start runs the MQTT connection loop asynchronously. The client
-// disconnects from the broker when ctx is cancelled.
+// Start runs the download workers and the MQTT connection loop
+// asynchronously. The client disconnects from the broker and the workers
+// stop when ctx is cancelled.
 func (c *Client) Start(ctx context.Context) {
+	c.startWorkers(ctx)
 	go c.connectLoop(ctx)
 }
 

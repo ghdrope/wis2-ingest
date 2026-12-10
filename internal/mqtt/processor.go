@@ -18,8 +18,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// httpClient downloads the files. The MQTT client handles messages one at a
-// time, so a download without a timeout could block the whole ingestion.
+// httpClient downloads the files. A download without a timeout would hold a
+// download worker (see handler.go) for ever.
 var httpClient = &http.Client{Timeout: 2 * time.Minute}
 
 // staleLockAge is the age after which a lock file is considered left behind
