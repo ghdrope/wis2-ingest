@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"math"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -119,6 +120,19 @@ func (m *Metrics) SetConnected(connected bool) {
 	}
 
 	m.connected.Store(connected)
+}
+
+// SetSubscribed records the topics the ingestor is configured to subscribe
+// to, exposed as wis2_ingest_subscribed. Alerts on topics that stopped
+// publishing join on it, so that removing a topic from the configuration
+// does not raise them.
+func (m *Metrics) SetSubscribed(topics []string) {
+	if m == nil {
+		return
+	}
+
+	topics = slices.Clone(topics)
+	m.subscribed.Store(&topics)
 }
 
 // IncConnectionLost counts a lost connection to the broker.

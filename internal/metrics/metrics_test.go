@@ -162,6 +162,28 @@ func TestConnectionMetrics(t *testing.T) {
 	}
 }
 
+// TestSubscribed verifies the gauge has one sample per configured topic, and
+// that a later call replaces the list.
+func TestSubscribed(t *testing.T) {
+	m, h := shared(t)
+
+	a, b := uniqueTopic("test/subscribed"), uniqueTopic("test/subscribed")
+	topics := []string{a, b}
+	m.SetSubscribed(topics)
+	topics[0] = "changed" // the caller's slice is copied
+
+	for _, topic := range []string{a, b} {
+		if got, ok := testhelper.MetricSample(t, h, "wis2_ingest_subscribed", "topic", topic); !ok || got != 1 {
+			t.Errorf("wis2_ingest_subscribed{topic=%q} = %v (present %v); want 1", topic, got, ok)
+		}
+	}
+
+	m.SetSubscribed([]string{b})
+	if _, ok := testhelper.MetricSample(t, h, "wis2_ingest_subscribed", "topic", a); ok {
+		t.Errorf("wis2_ingest_subscribed{topic=%q} still present after it was removed", a)
+	}
+}
+
 // TestLastSuccessTimestamp verifies the gauge holds the Unix time of the
 // last stored file.
 func TestLastSuccessTimestamp(t *testing.T) {
@@ -189,5 +211,6 @@ func TestNilMetricsIsSafe(t *testing.T) {
 	m.ObserveLatency(ctx, "t", time.Now())
 	m.ObserveDelay(ctx, "t", time.Now())
 	m.SetConnected(true)
+	m.SetSubscribed([]string{"t"})
 	m.IncConnectionLost(ctx)
 }
